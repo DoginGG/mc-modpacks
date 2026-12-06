@@ -10,7 +10,7 @@ Publisher zwiększa ostatni człon wersji, sprawdza ZIP i SHA256, publikuje rele
 
 ## Changelog i kontrola paczki
 
-Każde nowe wydanie zawiera różnice modów (dodane, usunięte, zmienione według mod ID i SHA256) oraz ostrzeżenia kompatybilności. Sprawdzane są struktura katalogu plików JAR względem poprzedniej paczki (bezpośrednio w ZIP-ie lub w jednym podfolderze), poprawność archiwów JAR, duplikaty ścieżek i identyfikatorów oraz proste numeryczne zakresy wersji Minecraft i NeoForge z metadanych. Brak lub nietypowe metadane powodują ostrzeżenia; nie jest to pełny test zależności ani uruchomienia gry.
+Każde nowe wydanie zawiera różnice modów (dodane, usunięte, zmienione według mod ID i SHA256) oraz ostrzeżenia kompatybilności. Sprawdzane są struktura katalogu plików JAR względem poprzedniej paczki (bezpośrednio w ZIP-ie lub w jednym podfolderze), poprawność archiwów JAR, duplikaty ścieżek i identyfikatorów oraz proste numeryczne zakresy wersji Minecraft i NeoForge z metadanych. Niezgodność wersji istniejącego, identycznego pliku JAR (SHA256) jest ostrzeżeniem; nowy lub zmieniony niezgodny mod blokuje publikację. Przy potwierdzonym rollbacku niezgodności deklaracji historycznego wydania są ostrzeżeniami. Brak lub nietypowe metadane powodują ostrzeżenia; nie jest to pełny test zależności ani uruchomienia gry.
 
 ## Rollback
 

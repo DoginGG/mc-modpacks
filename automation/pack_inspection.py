@@ -26,7 +26,7 @@ def numeric_range_contains(expression, actual):
     except ValueError:
         return None
 
-def inspect_pack(path, mc_version, loader_version):
+def inspect_pack(path, mc_version, loader_version, *, baseline=False, previous=None):
     mods, warnings, roots, seen = {}, [], set(), set()
     with zipfile.ZipFile(path) as outer:
         for entry in outer.infolist():
@@ -81,7 +81,12 @@ def inspect_pack(path, mc_version, loader_version):
                             if actual and dep.get("type", "required") == "required" and dep.get("mandatory", True):
                                 compatible = numeric_range_contains(required, actual)
                                 if compatible is False:
-                                    raise ValueError(f"{mid} requires {dep_id} {required}; pack uses {actual}")
+                                    message = f"{mid} requires {dep_id} {required}; pack uses {actual}"
+                                    unchanged = previous is not None and previous.get("mods", {}).get(mid, {}).get("sha256") == sha
+                                    if baseline or unchanged:
+                                        warnings.append("Existing compatibility mismatch: " + message)
+                                    else:
+                                        raise ValueError(message)
                                 if required and compatible is None:
                                     warnings.append(f"{mid}: verify {dep_id} {required} against {actual} (range not evaluated)")
             except (zipfile.BadZipFile, tomllib.TOMLDecodeError, UnicodeDecodeError, KeyError) as exc:
