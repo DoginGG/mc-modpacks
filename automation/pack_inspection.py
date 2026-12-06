@@ -40,7 +40,7 @@ def inspect_pack(path, mc_version, loader_version):
             seen.add(key)
             if stat.S_ISLNK(entry.external_attr >> 16):
                 raise ValueError(f"Symlink not allowed: {name}")
-            if entry.is_dir() or p.suffix.lower() != ".jar" or p.parent.name.lower() != "mods":
+            if entry.is_dir() or p.suffix.lower() != ".jar":
                 continue
             roots.add(str(p.parent))
             if entry.file_size > 512 * 1024 * 1024:
@@ -87,7 +87,8 @@ def inspect_pack(path, mc_version, loader_version):
             except (zipfile.BadZipFile, tomllib.TOMLDecodeError, UnicodeDecodeError, KeyError) as exc:
                 raise ValueError(f"Invalid JAR or metadata: {name}: {exc}") from exc
     if len(roots) != 1 or not mods:
-        raise ValueError("Expected exactly one mods directory containing JARs")
+        raise ValueError(f"Expected JARs in one directory (ZIP root or folder); found: {sorted(roots)}")
+    print(f"Detected mod directory: {next(iter(roots))}; mod IDs: {len(mods)}")
     return {"root": next(iter(roots)), "mods": mods, "warnings": warnings}
 
 def changelog(old, new):
