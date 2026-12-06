@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import patch
 import json
+import io
 import publish_modpack as publisher
 import tempfile
 import zipfile
@@ -63,7 +64,11 @@ class PublisherTests(unittest.TestCase):
         data = {"packs": [{"id": publisher.PACK, "latest": "1.1.6", "zip_url": "https://github.com/DoginGG/mc-modpacks/releases/download/neoforge-survival-1.1.6/neoforge-survival-1.1.6.zip"}]}
         def download(asset, path):
             with zipfile.ZipFile(path, "w") as z:
-                z.writestr(zipfile.ZipInfo("mods/test.jar"), "old" if asset["id"] == 456 else "new")
+                inner = io.BytesIO()
+                with zipfile.ZipFile(inner, "w") as jar:
+                    jar.writestr(zipfile.ZipInfo("META-INF/neoforge.mods.toml"), '[[mods]]\nmodId="test"\nversion="1"\n')
+                    jar.writestr(zipfile.ZipInfo("data.txt"), "old" if asset["id"] == 456 else "new")
+                z.writestr(zipfile.ZipInfo("mods/test.jar"), inner.getvalue())
         for failure in ("push", "remote", None):
             with tempfile.TemporaryDirectory() as tmp:
                 index = Path(tmp) / "index.json"
@@ -83,6 +88,14 @@ class PublisherTests(unittest.TestCase):
                         publisher.main("publish")
                         cleanup.assert_called_once_with("publish", 5, upload)
                         self.assertEqual(publisher.get_pack(json.loads(index.read_text()))["latest"], "1.1.7")
+
+    def test_rollback_asset(self):
+        asset = {"id": 123, "name": "neoforge-survival-1.1.5.zip", "state": "uploaded"}
+        with patch.object(publisher, "find_release", return_value={"draft": False, "assets": [asset]}):
+            self.assertEqual(publisher.rollback_asset("1.1.5", "1.1.6"), asset)
+            for version in ("1.1.6", "1.2.0", "bad"):
+                with self.assertRaises(ValueError):
+                    publisher.rollback_asset(version, "1.1.6")
 
     def test_select_zip(self):
         for name in ("neoforge-survival.zip", "neoforge-survival-1.1.7.zip", "MyPack.ZIP"):
