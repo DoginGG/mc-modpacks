@@ -2,7 +2,7 @@ name: Modpack publisher
 
 on:
   push:
-    branches: [main, automation/modpack-publisher]
+    branches: [main, 'automation/**']
     paths:
       - '.github/workflows/modpack-publisher.yml'
       - 'automation/**'
