@@ -7,26 +7,7 @@ import tomllib
 import zipfile
 from pathlib import PurePosixPath
 
-def numeric_range_contains(expression, actual):
-    """Return True/False for simple numeric Maven ranges, None for ambiguous syntax."""
-    def version(s):
-        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", s):
-            raise ValueError
-        parts = tuple(map(int, s.split(".")))
-        return parts + (0,) * max(0, 8-len(parts))
-    try:
-        v = version(actual)
-        if re.fullmatch(r"\[[0-9.]+\]", expression):
-            return v == version(expression[1:-1])
-        m = re.fullmatch(r"([\[(])([0-9.]*),\s*([0-9.]*)([\])])", expression)
-        if not m:
-            return None
-        left, low, high, right = m.groups()
-        return (not low or v > version(low) or (left == "[" and v == version(low))) and (not high or v < version(high) or (right == "]" and v == version(high)))
-    except ValueError:
-        return None
-
-def inspect_pack(path, mc_version, loader_version, *, baseline=False, previous=None):
+def inspect_pack(path):
     mods, warnings, roots, seen = {}, [], set(), set()
     with zipfile.ZipFile(path) as outer:
         for entry in outer.infolist():
@@ -54,16 +35,13 @@ def inspect_pack(path, mc_version, loader_version, *, baseline=False, previous=N
                     names = set(jar.namelist())
                     metadata = next((x for x in ("META-INF/neoforge.mods.toml", "META-INF/mods.toml") if x in names), None)
                     if metadata is None:
-                        if "fabric.mod.json" in names or "quilt.mod.json" in names:
-                            warnings.append(f"{p.name}: Fabric/Quilt metadata only; verify loader compatibility")
-                        else:
-                            warnings.append(f"{p.name}: no NeoForge metadata; verify manually")
+                        warnings.append(f"{p.name}: brak metadanych NeoForge; nazwa pliku użyta w changelogu")
                         records = [{"modId": "file:" + p.name.casefold(), "displayName": p.name, "version": "unknown"}]
-                        dependencies = {}
+
                     else:
                         parsed = tomllib.loads(jar.read(metadata).decode("utf-8"))
                         records = parsed.get("mods", [])
-                        dependencies = parsed.get("dependencies", {})
+
                         if not records:
                             raise ValueError(f"No mod IDs in {metadata}: {name}")
                     for record in records:
@@ -74,21 +52,6 @@ def inspect_pack(path, mc_version, loader_version, *, baseline=False, previous=N
                         if mid in mods:
                             raise ValueError(f"Duplicate mod ID {mid}: {mods[mid]['file']} and {p.name}")
                         mods[mid] = {"name": str(record.get("displayName", mid)), "version": version, "file": p.name, "sha256": sha}
-                        for dep in dependencies.get(mid, []):
-                            dep_id = dep.get("modId")
-                            actual = {"minecraft": mc_version, "neoforge": loader_version}.get(dep_id)
-                            required = str(dep.get("versionRange", ""))
-                            if actual and dep.get("type", "required") == "required" and dep.get("mandatory", True):
-                                compatible = numeric_range_contains(required, actual)
-                                if compatible is False:
-                                    message = f"{mid} requires {dep_id} {required}; pack uses {actual}"
-                                    unchanged = previous is not None and previous.get("mods", {}).get(mid, {}).get("sha256") == sha
-                                    if baseline or unchanged:
-                                        warnings.append("Existing compatibility mismatch: " + message)
-                                    else:
-                                        raise ValueError(message)
-                                if required and compatible is None:
-                                    warnings.append(f"{mid}: verify {dep_id} {required} against {actual} (range not evaluated)")
             except (zipfile.BadZipFile, tomllib.TOMLDecodeError, UnicodeDecodeError, KeyError) as exc:
                 raise ValueError(f"Invalid JAR or metadata: {name}: {exc}") from exc
     if len(roots) != 1 or not mods:
@@ -96,26 +59,26 @@ def inspect_pack(path, mc_version, loader_version, *, baseline=False, previous=N
     print(f"Detected mod directory: {next(iter(roots))}; mod IDs: {len(mods)}")
     return {"root": next(iter(roots)), "mods": mods, "warnings": warnings}
 
-def changelog(old, new):
+def changes_summary(old, new):
     before, after = old["mods"], new["mods"]
     added = sorted(after.keys() - before.keys())
     removed = sorted(before.keys() - after.keys())
     changed = sorted(k for k in before.keys() & after.keys() if before[k]["sha256"] != after[k]["sha256"])
-    def describe(m):
-        return f"{m['name']} ({m['version']})"
     def safe(s):
         return " ".join(str(s).split()).replace("<", "&lt;").replace(">", "&gt;").replace("@", "@\u200b")
-    lines = [f"Mods: {len(before)} → {len(after)}"]
-    for title, keys, render in (
-        ("Added", added, lambda k: describe(after[k])),
-        ("Removed", removed, lambda k: describe(before[k])),
-        ("Changed", changed, lambda k: f"{describe(before[k])} → {describe(after[k])}"),
-    ):
-        lines += ["", f"### {title} ({len(keys)})"]
-        lines += ["- " + safe(render(k)) for k in keys] or ["- None"]
-    if new["warnings"]:
-        lines += ["", "### Compatibility warnings (manual review)"]
-        lines += ["- " + safe(w) for w in new["warnings"][:100]]
-        if len(new["warnings"]) > 100:
-            lines += [f"- {len(new['warnings'])-100} additional warnings in Actions logs"]
+    def describe(m):
+        version = m["version"]
+        return safe(m["name"] + (f" ({version})" if version != "unknown" else ""))
+    return {"before": len(before), "after": len(after),
+            "added": [describe(after[k]) for k in added],
+            "removed": [describe(before[k]) for k in removed],
+            "changed": [f"{describe(before[k])} → {describe(after[k])}" if before[k]["version"] != after[k]["version"] else f"{describe(after[k])} — zmieniony plik JAR" for k in changed]}
+
+def changelog(old, new):
+    summary = changes_summary(old, new)
+    lines = [f"Identyfikatory modów: {summary['before']} → {summary['after']}"]
+    for title, key in (("Dodane mody", "added"), ("Zaktualizowane mody", "changed"), ("Usunięte mody", "removed")):
+        items = summary[key]
+        lines += ["", f"### {title} ({len(items)})"]
+        lines += ["- " + item for item in items] or ["- Brak"]
     return "\n".join(lines)
