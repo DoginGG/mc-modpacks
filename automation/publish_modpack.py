@@ -1,0 +1,159 @@
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path, PurePosixPath
+
+REPO = "DoginGG/mc-modpacks"
+PACK = "neoforge-survival"
+UPLOAD = "upload-neoforge-survival"
+ASSET = PACK + ".zip"
+INDEX = Path("index.json")
+STATE = Path("automation/publisher-state.json")
+
+def gh(*args):
+    return subprocess.check_output(["gh", *args], text=True).strip()
+
+def git(*args):
+    subprocess.run(["git", *args], check=True)
+
+def releases():
+    return json.loads(gh("api", "--paginate", "--slurp",
+        f"repos/{REPO}/releases?per_page=100"))
+
+def find_release(tag):
+    return next((r for page in releases() for r in page if r["tag_name"] == tag), None)
+
+def next_version(version):
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise ValueError("Invalid version")
+    a,b,c = map(int, version.split("."))
+    return f"{a}.{b}.{c+1}"
+
+def digest(path):
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+def validate(path):
+    with zipfile.ZipFile(path) as z:
+        files = [x for x in z.infolist() if not x.is_dir()]
+        if not files:
+            raise ValueError("Empty ZIP")
+        for x in z.infolist():
+            p = PurePosixPath(x.filename.replace(chr(92), "/"))
+            if p.is_absolute() or ".." in p.parts or re.match(r"^[A-Za-z]:", str(p)):
+                raise ValueError("Unsafe ZIP path")
+        if z.testzip() is not None:
+            raise ValueError("Corrupt ZIP")
+
+def get_pack(data):
+    matches = [p for p in data["packs"] if p["id"] == PACK]
+    if len(matches) != 1:
+        raise ValueError("Expected exactly one pack")
+    return matches[0]
+
+def update_index(data, version):
+    p = get_pack(data)
+    p["latest"] = version
+    p["zip_url"] = f"https://github.com/{REPO}/releases/download/{PACK}-{version}/{PACK}-{version}.zip"
+
+def setup():
+    r = find_release(UPLOAD)
+    if r:
+        if not r["draft"]:
+            raise ValueError("Upload release must remain a draft")
+        return
+    gh("release", "create", UPLOAD, "--repo", REPO, "--draft", "--target", "main",
+       "--title", "UPLOAD - NeoForge Survival", "--notes",
+       "Keep as draft. Upload neoforge-survival.zip and save draft. Replace old ZIP for next update.")
+
+def download(asset, path):
+    with open(path, "wb") as f:
+        subprocess.run(["gh", "api", "-H", "Accept: application/octet-stream",
+            f"repos/{REPO}/releases/assets/{asset['id']}"], stdout=f, check=True)
+
+def main(mode):
+    if mode == "setup":
+        setup()
+        return
+    if mode not in ("test", "publish"):
+        raise ValueError("Unknown mode")
+    r = find_release(UPLOAD)
+    if not r:
+        print("No upload draft. Run setup first.")
+        return
+    if not r["draft"]:
+        raise ValueError("Upload release must remain a draft")
+    assets = [a for a in r["assets"] if a["name"] == ASSET and a["state"] == "uploaded"]
+    if not assets:
+        print("No ZIP uploaded")
+        return
+    asset = assets[0]
+    state = json.loads(STATE.read_text()) if STATE.exists() else {}
+    if state.get("asset_id") == asset["id"]:
+        print("Already processed")
+        return
+    data = json.loads(INDEX.read_text())
+    pack = get_pack(data)
+    version = next_version(pack["latest"])
+    tag = f"{PACK}-{version}"
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / (tag + ".zip")
+        download(asset, path)
+        validate(path)
+        sha = digest(path)
+        if state.get("sha256") == sha:
+            print("Duplicate ZIP; no publication")
+            return
+        if not state:
+            old = find_release(f"{PACK}-{pack['latest']}")
+            if not old:
+                raise ValueError("Cannot verify current release")
+            old_assets = [a for a in old["assets"] if a["name"] == f"{PACK}-{pack['latest']}.zip"]
+            if len(old_assets) != 1:
+                raise ValueError("Cannot verify current ZIP")
+            previous = Path(tmp) / "previous.zip"
+            download(old_assets[0], previous)
+            if digest(previous) == sha:
+                print("Identical to current ZIP; no publication")
+                return
+        print(f"Validated {asset['size']} bytes; next version {version}; SHA256 {sha}")
+        if mode == "test":
+            print("Dry run: no changes")
+            return
+        existing = find_release(tag)
+        marker = f"SHA256: {sha}"
+        if existing:
+            if marker not in (existing.get("body") or ""):
+                raise ValueError("Release tag already exists with different content")
+            if existing["draft"]:
+                raise ValueError("Existing target release is draft; inspect manually")
+            published = existing
+        else:
+            gh("release", "create", tag, str(path), "--repo", REPO, "--target", "main",
+               "--title", f"NeoForge Survival {version}", "--notes", marker, "--latest=false")
+            published = find_release(tag)
+        if not published or published["draft"]:
+            raise ValueError("Publication not verified")
+        matches = [a for a in published["assets"] if a["name"] == path.name and a["state"] == "uploaded"]
+        if len(matches) != 1:
+            raise ValueError("Published asset missing")
+        check = Path(tmp) / "published.zip"
+        download(matches[0], check)
+        if digest(check) != sha:
+            raise ValueError("Published ZIP hash mismatch")
+        update_index(data, version)
+        INDEX.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        STATE.write_text(json.dumps({"asset_id": asset["id"], "sha256": sha, "version": version}, indent=2) + "\n")
+        git("config", "user.name", "github-actions[bot]")
+        git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
+        git("add", str(INDEX), str(STATE))
+        git("commit", "-m", f"Publish {tag}")
+        git("push", "origin", "HEAD:main")
+
+if __name__ == "__main__":
+    main(sys.argv[1])
