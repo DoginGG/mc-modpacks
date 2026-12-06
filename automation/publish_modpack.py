@@ -8,7 +8,7 @@ import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from pack_inspection import inspect_pack, changelog
+from pack_inspection import inspect_pack, changelog, changes_summary
 
 REPO = "DoginGG/mc-modpacks"
 PACK = "neoforge-survival"
@@ -170,8 +170,8 @@ def main(mode, rollback_version="", server_ready=False):
             if mode != "rollback":
                 cleanup_upload(mode, r["id"], asset)
             return
-        old_info = inspect_pack(previous, pack.get("mc_version", ""), pack.get("loader_version", ""), baseline=True)
-        new_info = inspect_pack(path, pack.get("mc_version", ""), pack.get("loader_version", ""), previous=old_info, baseline=(mode == "rollback"))
+        old_info = inspect_pack(previous)
+        new_info = inspect_pack(path)
         if old_info["root"] != new_info["root"]:
             raise ValueError(f"Mods directory changed: {old_info['root']} → {new_info['root']}")
         changes = changelog(old_info, new_info)
@@ -221,7 +221,7 @@ def main(mode, rollback_version="", server_ready=False):
         remote = json.loads(subprocess.check_output(["git", "show", "FETCH_HEAD:index.json"], text=True))
         if get_pack(remote) != get_pack(data):
             raise ValueError("Remote index differs from published index; upload retained")
-        report_result({"version": version, "previous": current_tag.removeprefix(PACK + "-"), "size": asset["size"], "changes": changes[:5000], "rollback": rollback_version if mode == "rollback" else "", "url": f"https://github.com/{REPO}/releases/tag/{tag}"})
+        report_result({"version": version, "previous": current_tag.removeprefix(PACK + "-"), "size": asset["size"], "summary": changes_summary(old_info, new_info), "mc_version": pack.get("mc_version", ""), "loader": pack.get("loader", ""), "loader_version": pack.get("loader_version", ""), "rollback": rollback_version if mode == "rollback" else "", "url": f"https://github.com/{REPO}/releases/tag/{tag}"})
         if mode == "publish":
             cleanup_upload(mode, r["id"], asset)
 
