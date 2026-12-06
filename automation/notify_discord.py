@@ -5,26 +5,59 @@ import sys
 import urllib.request
 from pathlib import Path
 
+def section_value(items, limit=900):
+    if not items:
+        return "—"
+    lines = []
+    for item in items:
+        line = "• " + item
+        if len("\n".join(lines + [line])) > limit:
+            break
+        lines.append(line)
+    remaining = len(items) - len(lines)
+    if remaining:
+        lines.append(f"*… i jeszcze {remaining} — pełna lista w GitHub Release*")
+    return "\n".join(lines)
+
+def release_embed(result, run_url, preview=False):
+    summary = result["summary"]
+    size = f"{result['size'] / 1024**2:.1f}".replace(".", ",") + " MiB"
+    description = f"Minecraft **{result['mc_version']}** • NeoForge **{result['loader_version']}**"
+    if preview:
+        description = "🧪 **Podgląd testowy — nie opublikowano aktualizacji**\n\n" + description
+    if result.get("rollback"):
+        description += f"\n↩️ Przywrócono zawartość wersji **{result['rollback']}**"
+    fields = []
+    for emoji, label, key in (("🟢", "Dodane mody", "added"), ("🔵", "Zaktualizowane mody", "changed"), ("🔴", "Usunięte mody", "removed")):
+        items = summary[key]
+        count = f"+{len(items)}" if key == "added" and items else str(len(items))
+        fields.append({"name": f"{emoji} {label} ({count})", "value": section_value(items), "inline": False})
+    fields.extend([
+        {"name": "Rozmiar paczki", "value": f"**{size}**", "inline": True},
+        {"name": "Poprzednia wersja", "value": f"**{result['previous']}**", "inline": True},
+        {"name": "Liczba modów (ID)", "value": f"**{summary['before']} → {summary['after']}**", "inline": True},
+        {"name": "━━━━━━━━━━━━━━━━━━━━", "value": ("🧪 Wiadomość przykładowa" if preview else "✅ **Aktualizacja dostępna w DogingowymLauncherze**") + f"\n[GitHub Release]({result['url']}) • [Logi GitHub Actions]({run_url})", "inline": False},
+    ])
+    return {"title": f"NeoForge Survival {result['version']}", "description": description,
+            "color": 0x5865F2 if preview else 0x57F287, "fields": fields}
+
 def payload(status, mode, result, run_url):
     if mode == "discord-test":
-        title, description, color = "Dogingowy Update – test", "Webhook działa.", 0x5865F2
+        result = {"version": "1.1.7", "previous": "1.1.6", "size": 126972894,
+                  "mc_version": "1.21.1", "loader_version": "21.1.249", "rollback": "",
+                  "summary": {"before": 69, "after": 75, "added": ["Create More Recipes", "Create: Copycats+", "Create: Dragons Plus", "Create: Enchantment Industry", "Create: New Age", "Create Crafts & Additions"], "changed": [], "removed": []},
+                  "url": "https://github.com/DoginGG/mc-modpacks/releases/tag/neoforge-survival-1.1.7"}
+        embed = release_embed(result, run_url, preview=True)
     elif status != "success":
-        title, description, color = "Dogingowy Update – błąd", "Sprawdź logi. Publikacja lub sprzątanie mogły nie zostać zakończone.", 0xED4245
+        description = "Sprawdź logi. Publikacja lub sprzątanie mogły nie zostać zakończone."
         if result:
             description += f"\nWersja {result['version']} została już zapisana w index.json."
+        embed = {"title": "Dogingowy Update – błąd", "description": description + f"\n[Logi GitHub Actions]({run_url})", "color": 0xED4245}
     elif result:
-        title = f"NeoForge Survival {result['version']}"
-        size = result["size"] / 1024**2
-        description = f"Poprzednia wersja: {result['previous']}\nRozmiar: {size:.1f} MiB\n"
-        if result.get("rollback"):
-            description += f"Rollback do zawartości {result['rollback']}\n"
-        description += "\n" + result["changes"][:3200] + f"\n\n[GitHub Release]({result['url']})"
-        color = 0x57F287
+        embed = release_embed(result, run_url)
     else:
         return None
-    description += f"\n[Logi GitHub Actions]({run_url})"
-    return {"username": "Dogingowy Update", "allowed_mentions": {"parse": []},
-            "embeds": [{"title": title, "description": description[:4096], "color": color}]}
+    return {"username": "Dogingowy Update", "allowed_mentions": {"parse": []}, "embeds": [embed]}
 
 def main():
     webhook = os.environ.get("DISCORD_WEBHOOK_URL", "")
