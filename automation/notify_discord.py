@@ -30,6 +30,8 @@ def main():
     webhook = os.environ.get("DISCORD_WEBHOOK_URL", "")
     if not webhook:
         print("Discord webhook not configured; notification skipped.")
+        if os.environ.get("MODE") == "discord-test":
+            sys.exit(1)
         return
     if not re.fullmatch(r"https://(?:discord\.com|discordapp\.com)/api/webhooks/[0-9]+/[A-Za-z0-9_-]+", webhook):
         print("Invalid Discord webhook URL; notification skipped.")
