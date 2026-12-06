@@ -40,6 +40,22 @@ class InspectionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.pack(p, files)
 
+    def test_flat_and_wrapped_layouts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "pack.zip"
+            for prefix, root in (("", "."), ("mods/", "mods"), ("modpack/", "modpack")):
+                with zipfile.ZipFile(p, "w") as z:
+                    z.writestr(prefix + "a.jar", jar("alpha", "1"))
+                    z.writestr(prefix + "b.jar", jar("beta", "1"))
+                info = inspect_pack(p, "1.21.1", "21.1.249")
+                self.assertEqual(info["root"], root)
+                self.assertEqual(len(info["mods"]), 2)
+            with zipfile.ZipFile(p, "w") as z:
+                z.writestr("a.jar", jar("alpha", "1"))
+                z.writestr("mods/b.jar", jar("beta", "1"))
+            with self.assertRaises(ValueError):
+                inspect_pack(p, "1.21.1", "21.1.249")
+
     def test_discord(self):
         result = {"version": "1.1.7", "previous": "1.1.6", "size": 1024, "changes": "Added alpha", "url": "https://github.com/example", "rollback": ""}
         self.assertIsNone(payload("success", "publish", None, "url"))
