@@ -7,6 +7,25 @@ import tomllib
 import zipfile
 from pathlib import PurePosixPath
 
+def numeric_range_contains(expression, actual):
+    """Return True/False for simple numeric Maven ranges, None for ambiguous syntax."""
+    def version(s):
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", s):
+            raise ValueError
+        parts = tuple(map(int, s.split(".")))
+        return parts + (0,) * max(0, 8-len(parts))
+    try:
+        v = version(actual)
+        if re.fullmatch(r"\[[0-9.]+\]", expression):
+            return v == version(expression[1:-1])
+        m = re.fullmatch(r"([\[(])([0-9.]*),\s*([0-9.]*)([\])])", expression)
+        if not m:
+            return None
+        left, low, high, right = m.groups()
+        return (not low or v > version(low) or (left == "[" and v == version(low))) and (not high or v < version(high) or (right == "]" and v == version(high)))
+    except ValueError:
+        return None
+
 def inspect_pack(path, mc_version, loader_version):
     mods, warnings, roots, seen = {}, [], set(), set()
     with zipfile.ZipFile(path) as outer:
@@ -60,9 +79,10 @@ def inspect_pack(path, mc_version, loader_version):
                             actual = {"minecraft": mc_version, "neoforge": loader_version}.get(dep_id)
                             required = str(dep.get("versionRange", ""))
                             if actual and dep.get("type", "required") == "required" and dep.get("mandatory", True):
-                                if re.fullmatch(r"\[[0-9.]+\]", required) and required[1:-1] != actual:
+                                compatible = numeric_range_contains(required, actual)
+                                if compatible is False:
                                     raise ValueError(f"{mid} requires {dep_id} {required}; pack uses {actual}")
-                                if required and not re.fullmatch(r"\[[0-9.]+\]", required):
+                                if required and compatible is None:
                                     warnings.append(f"{mid}: verify {dep_id} {required} against {actual} (range not evaluated)")
             except (zipfile.BadZipFile, tomllib.TOMLDecodeError, UnicodeDecodeError, KeyError) as exc:
                 raise ValueError(f"Invalid JAR or metadata: {name}: {exc}") from exc
