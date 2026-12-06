@@ -170,8 +170,8 @@ def main(mode, rollback_version="", server_ready=False):
             if mode != "rollback":
                 cleanup_upload(mode, r["id"], asset)
             return
-        old_info = inspect_pack(previous, pack.get("mc_version", ""), pack.get("loader_version", ""))
-        new_info = inspect_pack(path, pack.get("mc_version", ""), pack.get("loader_version", ""))
+        old_info = inspect_pack(previous, pack.get("mc_version", ""), pack.get("loader_version", ""), baseline=True)
+        new_info = inspect_pack(path, pack.get("mc_version", ""), pack.get("loader_version", ""), previous=old_info, baseline=(mode == "rollback"))
         if old_info["root"] != new_info["root"]:
             raise ValueError(f"Mods directory changed: {old_info['root']} → {new_info['root']}")
         changes = changelog(old_info, new_info)
