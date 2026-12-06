@@ -56,6 +56,24 @@ class InspectionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inspect_pack(p, "1.21.1", "21.1.249")
 
+    def test_existing_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "pack.zip"
+            def write(raw):
+                with zipfile.ZipFile(p, "w") as z:
+                    z.writestr("jei.jar", raw)
+            raw = jar("jei", "1", "[1.21, 1.21.1)")
+            write(raw)
+            old = inspect_pack(p, "1.21.1", "21.1.249", baseline=True)
+            self.assertTrue(old["warnings"])
+            self.assertTrue(inspect_pack(p, "1.21.1", "21.1.249", previous=old)["warnings"])
+            write(jar("jei", "2", "[1.21, 1.21.1)"))
+            with self.assertRaises(ValueError):
+                inspect_pack(p, "1.21.1", "21.1.249", previous=old)
+            write(jar("new", "1", "[1.20.1]"))
+            with self.assertRaises(ValueError):
+                inspect_pack(p, "1.21.1", "21.1.249", previous=old)
+
     def test_discord(self):
         result = {"version": "1.1.7", "previous": "1.1.6", "size": 1024, "changes": "Added alpha", "url": "https://github.com/example", "rollback": ""}
         self.assertIsNone(payload("success", "publish", None, "url"))
