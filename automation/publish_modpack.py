@@ -11,7 +11,6 @@ from pathlib import Path, PurePosixPath
 REPO = "DoginGG/mc-modpacks"
 PACK = "neoforge-survival"
 UPLOAD = "upload-neoforge-survival"
-ASSET = PACK + ".zip"
 INDEX = Path("index.json")
 STATE = Path("automation/publisher-state.json")
 
@@ -61,6 +60,12 @@ def update_index(data, version):
     p["latest"] = version
     p["zip_url"] = f"https://github.com/{REPO}/releases/download/{PACK}-{version}/{PACK}-{version}.zip"
 
+def select_zip(assets):
+    matches = [a for a in assets if a["name"].lower().endswith(".zip") and a["state"] == "uploaded"]
+    if len(matches) > 1:
+        raise ValueError("Multiple ZIP assets; leave exactly one ZIP in UPLOAD")
+    return matches[0] if matches else None
+
 def setup():
     r = find_release(UPLOAD)
     if r:
@@ -69,7 +74,7 @@ def setup():
         return
     gh("release", "create", UPLOAD, "--repo", REPO, "--draft", "--target", "main",
        "--title", "UPLOAD - NeoForge Survival", "--notes",
-       "Keep as draft. Upload neoforge-survival.zip and save draft. Replace old ZIP for next update.")
+       "Keep as draft. Upload one ZIP (any filename) and save draft. Replace old ZIP for next update.")
 
 def download(asset, path):
     with open(path, "wb") as f:
@@ -88,11 +93,12 @@ def main(mode):
         return
     if not r["draft"]:
         raise ValueError("Upload release must remain a draft")
-    assets = [a for a in r["assets"] if a["name"] == ASSET and a["state"] == "uploaded"]
-    if not assets:
+    print("Upload assets:", [(a["name"], a["state"]) for a in r["assets"]])
+    asset = select_zip(r["assets"])
+    if asset is None:
         print("No ZIP uploaded")
         return
-    asset = assets[0]
+    print("Selected ZIP:", asset["name"])
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
     if state.get("asset_id") == asset["id"]:
         print("Already processed")

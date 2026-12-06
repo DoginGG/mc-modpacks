@@ -2,9 +2,18 @@ import unittest
 import tempfile
 import zipfile
 from pathlib import Path
-from publish_modpack import next_version, validate, update_index
+from publish_modpack import next_version, validate, update_index, select_zip
 
 class PublisherTests(unittest.TestCase):
+    def test_select_zip(self):
+        for name in ("neoforge-survival.zip", "neoforge-survival-1.1.7.zip", "MyPack.ZIP"):
+            asset = {"name": name, "state": "uploaded"}
+            self.assertEqual(select_zip([asset]), asset)
+        self.assertIsNone(select_zip([{"name": "notes.txt", "state": "uploaded"}]))
+        self.assertIsNone(select_zip([{"name": "pack.zip", "state": "new"}]))
+        with self.assertRaises(ValueError):
+            select_zip([{"name": "old.zip", "state": "uploaded"}, {"name": "new.zip", "state": "uploaded"}])
+
     def test_version(self):
         self.assertEqual(next_version("1.1.6"), "1.1.7")
         self.assertEqual(next_version("1.1.9"), "1.1.10")
