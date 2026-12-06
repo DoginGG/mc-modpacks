@@ -1,6 +1,5 @@
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
@@ -74,12 +73,28 @@ def setup():
         return
     gh("release", "create", UPLOAD, "--repo", REPO, "--draft", "--target", "main",
        "--title", "UPLOAD - NeoForge Survival", "--notes",
-       "Keep as draft. Upload one ZIP (any filename) and save draft. Replace old ZIP for next update.")
+       "Keep as draft. Upload one ZIP (any filename) and save draft. ZIP is removed automatically after successful publication or duplicate verification.")
 
 def download(asset, path):
     with open(path, "wb") as f:
         subprocess.run(["gh", "api", "-H", "Accept: application/octet-stream",
             f"repos/{REPO}/releases/assets/{asset['id']}"], stdout=f, check=True)
+
+def cleanup_upload(mode, draft_id, asset):
+    if mode != "publish":
+        print("Dry run: upload retained")
+        return
+    current = find_release(UPLOAD)
+    if not current or not current["draft"] or current["id"] != draft_id:
+        raise ValueError("Upload draft changed; refusing cleanup")
+    matches = [a for a in current["assets"] if a["id"] == asset["id"]]
+    if not matches:
+        print("Upload asset already removed")
+        return
+    if len(matches) != 1 or matches[0]["name"] != asset["name"] or matches[0]["state"] != "uploaded":
+        raise ValueError("Upload asset changed; refusing cleanup")
+    gh("api", "--method", "DELETE", f"repos/{REPO}/releases/assets/{asset['id']}")
+    print("Removed processed upload:", asset["name"])
 
 def main(mode):
     if mode == "setup":
@@ -99,10 +114,6 @@ def main(mode):
         print("No ZIP uploaded")
         return
     print("Selected ZIP:", asset["name"])
-    state = json.loads(STATE.read_text()) if STATE.exists() else {}
-    if state.get("asset_id") == asset["id"]:
-        print("Already processed")
-        return
     data = json.loads(INDEX.read_text())
     pack = get_pack(data)
     version = next_version(pack["latest"])
@@ -112,21 +123,23 @@ def main(mode):
         download(asset, path)
         validate(path)
         sha = digest(path)
-        if state.get("sha256") == sha:
-            print("Duplicate ZIP; no publication")
+        current_tag = f"{PACK}-{pack['latest']}"
+        expected_url = f"https://github.com/{REPO}/releases/download/{current_tag}/{current_tag}.zip"
+        if pack["zip_url"] != expected_url:
+            raise ValueError("Current index URL differs from expected release")
+        old = find_release(current_tag)
+        if not old or old["draft"]:
+            raise ValueError("Cannot verify current release")
+        old_assets = [a for a in old["assets"] if a["name"] == current_tag + ".zip" and a["state"] == "uploaded"]
+        if len(old_assets) != 1:
+            raise ValueError("Cannot verify current ZIP")
+        previous = Path(tmp) / "previous.zip"
+        download(old_assets[0], previous)
+        if digest(previous) == sha:
+            print("Identical to current ZIP; no publication")
+            cleanup_upload(mode, r["id"], asset)
             return
-        if not state:
-            old = find_release(f"{PACK}-{pack['latest']}")
-            if not old:
-                raise ValueError("Cannot verify current release")
-            old_assets = [a for a in old["assets"] if a["name"] == f"{PACK}-{pack['latest']}.zip"]
-            if len(old_assets) != 1:
-                raise ValueError("Cannot verify current ZIP")
-            previous = Path(tmp) / "previous.zip"
-            download(old_assets[0], previous)
-            if digest(previous) == sha:
-                print("Identical to current ZIP; no publication")
-                return
+        previous.unlink()
         print(f"Validated {asset['size']} bytes; next version {version}; SHA256 {sha}")
         if mode == "test":
             print("Dry run: no changes")
@@ -160,6 +173,11 @@ def main(mode):
         git("add", str(INDEX), str(STATE))
         git("commit", "-m", f"Publish {tag}")
         git("push", "origin", "HEAD:main")
+        git("fetch", "origin", "main")
+        remote = json.loads(subprocess.check_output(["git", "show", "FETCH_HEAD:index.json"], text=True))
+        if get_pack(remote) != get_pack(data):
+            raise ValueError("Remote index differs from published index; upload retained")
+        cleanup_upload(mode, r["id"], asset)
 
 if __name__ == "__main__":
     main(sys.argv[1])
