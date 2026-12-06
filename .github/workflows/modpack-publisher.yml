@@ -11,10 +11,18 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'test = dry run; publish = publish uploaded ZIP; setup = create upload draft'
+        description: 'test / publish / setup / rollback / discord-test'
         type: choice
-        options: [test, publish, setup]
+        options: [test, publish, setup, rollback, discord-test]
         default: test
+      rollback_version:
+        description: 'Older release version, e.g. 1.1.5 (rollback only)'
+        type: string
+        required: false
+      server_ready:
+        description: 'I restored the matching server mods and confirm rollback publication'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,12 +44,26 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+    env:
+      MODE: ${{ github.event_name == 'push' && 'setup' || github.event_name == 'schedule' && 'publish' || inputs.mode }}
+      PUBLISH_RESULT: ${{ runner.temp }}/modpack-publish-result.json
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
       - name: Process uploaded modpack
+        id: publish
+        if: env.MODE != 'discord-test'
         env:
           GH_TOKEN: ${{ github.token }}
-          MODE: ${{ github.event_name == 'push' && 'setup' || github.event_name == 'schedule' && 'publish' || inputs.mode }}
+          ROLLBACK_VERSION: ${{ inputs.rollback_version }}
+          SERVER_READY: ${{ inputs.server_ready }}
         run: python3 automation/publish_modpack.py "$MODE"
+      - name: Notify Discord
+        if: always() && (env.MODE == 'publish' || env.MODE == 'rollback' || env.MODE == 'discord-test')
+        continue-on-error: ${{ env.MODE != 'discord-test' }}
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          PUBLISH_STATUS: ${{ steps.publish.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 automation/notify_discord.py
