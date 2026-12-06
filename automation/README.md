@@ -10,7 +10,7 @@ Publisher zwiększa ostatni człon wersji, sprawdza ZIP i SHA256, publikuje rele
 
 ## Changelog i kontrola paczki
 
-Każde nowe wydanie zawiera różnice modów (dodane, usunięte, zmienione według mod ID i SHA256) oraz ostrzeżenia kompatybilności. Sprawdzane są struktura katalogu plików JAR względem poprzedniej paczki (bezpośrednio w ZIP-ie lub w jednym podfolderze), poprawność archiwów JAR, duplikaty ścieżek i identyfikatorów oraz proste numeryczne zakresy wersji Minecraft i NeoForge z metadanych. Niezgodność wersji istniejącego, identycznego pliku JAR (SHA256) jest ostrzeżeniem; nowy lub zmieniony niezgodny mod blokuje publikację. Przy potwierdzonym rollbacku niezgodności deklaracji historycznego wydania są ostrzeżeniami. Brak lub nietypowe metadane powodują ostrzeżenia; nie jest to pełny test zależności ani uruchomienia gry.
+Każde nowe wydanie zawiera polski changelog (dodane, usunięte, zmienione według mod ID i SHA256). Sprawdzane są struktura katalogu JAR względem poprzedniej paczki, poprawność archiwów ZIP i JAR, duplikaty ścieżek i identyfikatorów. Metadane służą wyłącznie do identyfikacji modów i ich wersji; brak metadanych powoduje użycie nazwy pliku i wpis w logach. Automatyczna kontrola kompatybilności Minecraft/NeoForge została usunięta: użytkownik testuje grę przed przesłaniem ZIP.
 
 ## Rollback
 
@@ -21,4 +21,4 @@ Każde nowe wydanie zawiera różnice modów (dodane, usunięte, zmienione wedł
 
 ## Discord
 
-Utwórz webhook na wybranym kanale Discord (Edytuj kanał → Integracje → Webhooki). W repozytorium Settings → Secrets and variables → Actions → New repository secret dodaj sekret DISCORD_WEBHOOK_URL z pełnym URL webhooka. Nie umieszczaj go w plikach repozytorium. Uruchom tryb discord-test, aby sprawdzić konfigurację. Sukces publikacji/rollbacku i błędy procesu wysyłają powiadomienia; brak aktualizacji nie generuje wiadomości. Brak sekretu nie blokuje publikacji, a awaria Discorda nie cofa wydania.
+Utwórz webhook na wybranym kanale Discord (Edytuj kanał → Integracje → Webhooki). W repozytorium Settings → Secrets and variables → Actions → New repository secret dodaj sekret DISCORD_WEBHOOK_URL z pełnym URL webhooka. Nie umieszczaj go w plikach repozytorium. Uruchom tryb discord-test, aby otrzymać oznaczony podgląd nowej karty Discord bez publikacji. Karta zawiera trzy sekcje zmian, wersję gry i loadera, rozmiar, poprzednią wersję oraz odnośniki; długie listy są skracane, pełna lista jest w Release. Sukces publikacji/rollbacku i błędy procesu wysyłają powiadomienia; brak aktualizacji nie generuje wiadomości. Brak sekretu nie blokuje publikacji, a awaria Discorda nie cofa wydania.
