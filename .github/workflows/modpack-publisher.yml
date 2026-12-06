@@ -46,7 +46,6 @@ jobs:
       contents: write
     env:
       MODE: ${{ github.event_name == 'push' && 'setup' || github.event_name == 'schedule' && 'publish' || inputs.mode }}
-      PUBLISH_RESULT: ${{ runner.temp }}/modpack-publish-result.json
     steps:
       - uses: actions/checkout@v4
         with:
@@ -58,7 +57,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ROLLBACK_VERSION: ${{ inputs.rollback_version }}
           SERVER_READY: ${{ inputs.server_ready }}
-        run: python3 automation/publish_modpack.py "$MODE"
+        run: PUBLISH_RESULT="$RUNNER_TEMP/modpack-publish-result.json" python3 automation/publish_modpack.py "$MODE"
       - name: Notify Discord
         if: always() && (env.MODE == 'publish' || env.MODE == 'rollback' || env.MODE == 'discord-test')
         continue-on-error: ${{ env.MODE != 'discord-test' }}
@@ -66,4 +65,4 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           PUBLISH_STATUS: ${{ steps.publish.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 automation/notify_discord.py
+        run: PUBLISH_RESULT="$RUNNER_TEMP/modpack-publish-result.json" python3 automation/notify_discord.py
